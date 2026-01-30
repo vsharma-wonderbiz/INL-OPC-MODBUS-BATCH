@@ -1,0 +1,39 @@
+conn = sqlite3.connect(db_file, timeout=30)
+cursor = conn.cursor
+1️⃣ conn = sqlite3.connect(db_file, timeout=30)
+sqlite3.connect() → This opens a connection to your SQLite database file.
+
+db_file → The path to your database file (like "mydata.db").
+
+timeout=30 → If another process is using the database, SQLite will wait up to 30 seconds before throwing an error.
+
+
+import sqlite3
+
+conn = sqlite3.connect("mydata.db", timeout=30)
+Now conn is ready to interact with "mydata.db".
+
+2️⃣ cursor = conn.cursor
+Here’s a subtle point:
+
+conn.cursor without parentheses is just a reference to the method, not the cursor object itself.
+
+You should write:
+
+
+2️⃣ cursor = conn.cursor
+
+Here’s a subtle point:
+
+conn.cursor without parentheses is just a reference to the method, not the cursor object itself.
+
+You should write:
+
+cursor = conn.cursor()
+
+
+conn.cursor() → Creates a cursor object.
+
+A cursor is like a pointer that lets you execute SQL commands and fetch results from the database.
+
+✅ Example:
