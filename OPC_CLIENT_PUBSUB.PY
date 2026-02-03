@@ -4,9 +4,9 @@ import threading
 import logging
 from datetime import datetime
 from opcua import Client
-from Database.Connection.SqlLiteConnection import SqlLiteConnection
+from Database.Connection.PostgresSqlConnection import PostgresSqlConnection
 from Database.Interface.ITelemetryRepository import ITelemetryRepository
-from Database.Service.SqlLiteRepositoryService import SqlLiteRepositoryService
+from Database.Service.PostgresRepositoryService import PostgresRepositoryService
 
 
 OPCUA_URL = "opc.tcp://10.10.10.65:4840"
@@ -199,9 +199,9 @@ def main():
     # connection and initialize Database
     print("Initializing the database...")
     try:
-        sql_connection = SqlLiteConnection()
-        conn = sql_connection.connect()
-        sql_connection.init_table()
+        postgresSql_conn =PostgresSqlConnection()
+        conn = postgresSql_conn.connect()
+        postgresSql_conn.init_table()
         print("Database tables initialized successfully.")
     except Exception as e:
         print(f"Error initializing database: {e}")
@@ -209,7 +209,7 @@ def main():
     
     # inject cervice(sqlLite)
     try:
-        db_repo: ITelemetryRepository = SqlLiteRepositoryService()
+        db_repo: ITelemetryRepository = PostgresRepositoryService()
         print("Database service initialized successfully.")
     except Exception as e:
         print(f"Error initializing repository service: {e}")
