@@ -2,7 +2,7 @@ import time
 import sqlite3
 import threading
 import logging
-from datetime import datetime
+from datetime import datetime,timezone
 from opcua import Client
 from Database.Connection.PostgresSqlConnection import PostgresSqlConnection
 from Database.Interface.ITelemetryRepository import ITelemetryRepository
@@ -11,7 +11,7 @@ from Database.Service.PostgresRepositoryService import PostgresRepositoryService
 
 OPCUA_URL = "opc.tcp://10.10.10.65:4840"
 DB_FILE = "Mixer_data.db"
-UPDATE_INTERVAL = 1  # Snapshot interval in seconds
+UPDATE_INTERVAL = 1 
 PERIOD_INTERVAL = 0.5
 CHANGE_THRESHOLD = 0.0001
 
@@ -72,7 +72,7 @@ class SnapshotThread(threading.Thread):
         
         while self.running:
             try:
-                timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
                 
                 # Create snapshot from current node_last_value data
                 self.repo.create_machine_snapshots(timestamp)

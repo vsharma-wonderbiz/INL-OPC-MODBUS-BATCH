@@ -23,9 +23,6 @@ class PostgresSqlConnection:
         self.conn = self.connect()
         cursor = self.conn.cursor()
 
-        # =========================
-        # node_master
-        # =========================
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS node_master (
             node_id SERIAL PRIMARY KEY,
@@ -36,9 +33,6 @@ class PostgresSqlConnection:
         )
         """)
 
-        # =========================
-        # node_last_value
-        # =========================
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS node_last_value (
             id SERIAL PRIMARY KEY,
@@ -52,9 +46,6 @@ class PostgresSqlConnection:
         )
         """)
 
-        # =========================
-        # telemetry
-        # =========================
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS telemetry (
             id SERIAL PRIMARY KEY,
@@ -68,9 +59,6 @@ class PostgresSqlConnection:
         )
         """)
 
-        # =========================
-        # machine_snapshot
-        # =========================
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS machine_snapshot (
             id SERIAL PRIMARY KEY,

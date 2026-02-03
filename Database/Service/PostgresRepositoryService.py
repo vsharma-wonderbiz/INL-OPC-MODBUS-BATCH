@@ -110,10 +110,10 @@ class PostgresRepositoryService(ITelemetryRepository):
                     signals.get("speed"),
                     signals.get("torque"),
                     signals.get("volume"),
-                    signals.get("temp"),
+                    signals.get("temperature"),
                     signals.get("power"),
                     signals.get("current")
                 ))
-
+                print(f"Temp:{signals.get("temperature")}")
             self.conn.commit()
             print(f" Successfully created {len(mixer_data)} snapshots")
