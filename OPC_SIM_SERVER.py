@@ -7,11 +7,11 @@ from opcua import Server, ua
 from opcua.ua import uaerrors
 from pymodbus.client.sync import ModbusTcpClient
 
-ENDPOINT = "opc.tcp://10.10.10.33:4840"
+ENDPOINT = "opc.tcp://10.10.10.65:4840"
 SERVER_NAME = "ASRock Test OPC UA Server"
 
 # Modbus connection settings
-MODBUS_HOST = "10.10.10.33"  # Change to your Modbus server IP
+MODBUS_HOST = "10.10.10.65"  # Change to your Modbus server IP
 MODBUS_PORT = 5020
 
 NODES = [

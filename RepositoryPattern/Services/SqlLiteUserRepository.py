@@ -3,11 +3,11 @@ from DbConnection.Sql_lite_conn import get_connection
 
 class SqlLiteUserReposiroty(IUserRepository):
     
-    def create_user(self, name, email):
+    def create_user(self, name, email,password):
        conn,cursor=get_connection()
        cursor.execute(
-            "INSERT INTO users (name, email) VALUES (?, ?)",
-            (name, email)
+            "INSERT INTO users (name, email,password) VALUES (?, ?, ?)",
+            (name, email,password)
        )
        conn.commit()
        conn.close()

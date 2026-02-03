@@ -1,355 +1,300 @@
-import os
 import time
 import sqlite3
+import threading
 import logging
 from datetime import datetime
 from opcua import Client
-from collections import defaultdict
+from Database.Connection.SqlLiteConnection import SqlLiteConnection
+from Database.Interface.ITelemetryRepository import ITelemetryRepository
+from Database.Service.SqlLiteRepositoryService import SqlLiteRepositoryService
 
-OPCUA_URL = "opc.tcp://10.10.10.243:4840"
+
+OPCUA_URL = "opc.tcp://10.10.10.65:4840"
 DB_FILE = "Mixer_data.db"
-UPDATE_INTERVAL = 1
-
+UPDATE_INTERVAL = 1  # Snapshot interval in seconds
+PERIOD_INTERVAL = 0.5
+CHANGE_THRESHOLD = 0.0001
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(message)s"
 )
+
+class Handler:
+    def __init__(self, repo: ITelemetryRepository, node_id_map, change_threshold=0.0001):
+        self.repo = repo
+        self.node_id_map = node_id_map
+        self.change_threshold = change_threshold
+        self.last_known_values = repo.get_all_last_known_values()
+        self.lock = threading.Lock()
     
+    def datachange_notification(self, node, val, data):
+        try:
+            with self.lock:  
+                node_id = self.node_id_map.get(node.nodeid.to_string())
+                if not node_id:
+                    return
+                
+                source_time = data.monitored_item.Value.SourceTimestamp.strftime("%Y-%m-%d %H:%M:%S")
+                last_value = self.last_known_values.get(node_id)
+                
+                if values_are_different(last_value, val, self.change_threshold):
+                    # Insert telemetry record
+                    self.repo.insert_telemetry_record(node_id, val, source_time)
+                    
+                    # Update last known value in DB
+                    self.repo.update_last_known_value(node_id, val, source_time)
+                  
+                    # Update local cache
+                    self.last_known_values[node_id] = val
+                    logging.info(f"Updated node {node_id}: {val}")
+                    
+        except Exception as e:
+            logging.error(f"Handler error: {e}")
+
+
+class SnapshotThread(threading.Thread):
+    """
+    Separate thread that creates machine snapshots at regular intervals
+    """
+    def __init__(self, repo: ITelemetryRepository, interval_seconds=1):
+        super().__init__(daemon=True)  # Daemon thread exits when main program exits
+        self.repo = repo
+        self.interval = interval_seconds
+        self.running = True
+        self.lock = threading.Lock()
     
-def init_db(db_file: str):
-    """Initialize SQLite DB and create table if not exists."""
-    conn = sqlite3.connect(db_file, timeout=30)
-    cursor = conn.cursor()
-
-    cursor.execute("PRAGMA journal_mode=WAL")
-    cursor.execute("PRAGMA busy_timeout=30000")
+    def run(self):
+        """
+        Main loop - creates snapshots every `interval` seconds
+        """
+        logging.info(f"Snapshot thread started (interval: {self.interval}s)")
+        
+        while self.running:
+            try:
+                timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                
+                # Create snapshot from current node_last_value data
+                self.repo.create_machine_snapshots(timestamp)
+                
+                logging.info(f"Snapshot created at {timestamp}")
+                
+            except Exception as e:
+                logging.error(f"Snapshot creation failed: {e}")
+            
+            # Wait for the next interval
+            time.sleep(self.interval)
     
-    cursor.execute(""" 
-        CREATE TABLE IF NOT EXISTS node_master (
-        node_id INTEGER PRIMARY KEY AUTOINCREMENT,
-        mixer_name TEXT NOT NULL UNIQUE,
-        signal_name TEXT NOT NULL UNIQUE,
-        opc_node_id TEXT NOT NULL UNIQUE,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-       )
-    """)
-
-
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS Mixer_signals(
-            Id INTEGER PRIMARY KEY AUTOINCREMENT,
-            Mixer_ID TEXT NOT NULL,
-            DISPLAY_NAME TEXT NOT NULL,
-            VALUE REAL NOT NULL,
-            UNIT TEXT NOT NULL,
-            TIMESTAMP DATETIME DEFAULT CURRENT_TIMESTAMP
-        )
-    """)
-
-    cursor.execute('''
-      CREATE TABLE IF NOT EXISTS machine_snapshot (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      timestamp TEXT NOT NULL,
-      machine_id TEXT NOT NULL,
-      speed REAL,
-      torque REAL,
-      volume REAL,
-      temp REAL,
-      power REAL,
-      current REAL
-     )
-    ''')
-     
-    conn.commit()
-    return conn
-
+    def stop(self):
+        """
+        Stop the snapshot thread gracefully
+        """
+        self.running = False
+        logging.info("Snapshot thread stopping...")
 
 
 def get_child_by_name(parent, name):
+    """Find a child node by its browse name"""
     try:
-        for c in parent.get_children():
-            if c.get_browse_name().Name == name:
-                return c
-        return None  
-    except Exception as e:
-        print(f"Error while browsing node '{name}': {e}")
+        for child in parent.get_children():
+            if child.get_browse_name().Name == name:
+                return child
         return None
+    except Exception as e:
+        logging.error(f"Error browsing for child '{name}': {e}")
+        return None
+    
     
 def get_all_mixers(res0_node):
+    """
+    Find all mixer nodes under RES0
+    Returns: dict {mixer_name: mixer_node_object}
+    """
     mixers = {}
-    for c in res0_node.get_children():
-        name = c.get_browse_name().Name
-        if name.startswith("Mixer_"):
-            mixers[name] = c
-    return mixers
-    
-
-def discover_nodes(Client):#browses all the nodes and add the data to the node master table
-    nodes=[]
-
     try:
-        root=Client.get_root_node()
-        if root is None:
-            print("root not found")
-            
-
-        asrock=get_child_by_name(root,"ASRock")
-        if asrock is None:
-            print("Asrock not found")
-
-        res0=get_child_by_name(asrock,"RES0")
-        if res0 is None:
-            print("RES0 not found")
-
-        mixers=get_all_mixers(res0)
-
-        for mixer_name ,mixer_node in mixers.items():
-            cathmi=get_child_by_name(mixer_node,"CATHMI")
-            if cathmi is None:
-                print("no node cathmi found")
-
-        signals={
-            c.get_browse_name().Name: c
-                for c in cathmi.get_children()
-        }
-
-        for signal_name ,signal_node in signals.items():
-            opc_node_id=signal_node.nodeid.to_string()
-
-
-            nodes.append({
-                "mixer_name":mixer_name,
-                "opc_node_id":opc_node_id,
-                "signal_name":signal_name
-            })
-        
-
-        return nodes
-    
+        for child in res0_node.get_children():
+            name = child.get_browse_name().Name
+            if name.startswith("Mixer_"):
+                mixers[name] = child
+        logging.info(f"Found {len(mixers)} mixers: {list(mixers.keys())}")
     except Exception as e:
-        print(f"Error while browsing node: {e}")
-        return None
+        logging.error(f"Error finding mixers: {e}")
+    return mixers
 
 
-def add_node_to_db(db_cursor,nodes):
-     """Insert nodes data into SQLite DB with retry logic."""
-     if not nodes:
-         
+def normalize_signal_name(raw_name):
+    """
+    Convert raw OPC signal name to normalized form
+    Example: 'Speed_Mixer_101' → 'speed'
+    """
+    return raw_name.split("_")[0].lower()
+
+
+def discover_all_nodes(opc_client):
+    """
+    Discover all mixer signal nodes from OPC UA server
+    Returns: list of dicts with node information
+    """
+    nodes = []
     
-
-def Extract_signal_value(root_node):
-    result = []
-
     try:
-        asrock = get_child_by_name(root_node, "ASRock")
-        if asrock is None:
-            print("ASRock node not found")
-            return []
-            
+        root = opc_client.get_objects_node()
+        asrock = get_child_by_name(root, "ASRock")
+        if not asrock:
+            logging.error("ASRock node not found")
+            return nodes
+        
         res0 = get_child_by_name(asrock, "RES0")
-        if res0 is None:
-            print("RES0 node not found")
-            return []
-            
+        if not res0:
+            logging.error("RES0 node not found")
+            return nodes
+        
         mixers = get_all_mixers(res0)
-
+        
         for mixer_name, mixer_node in mixers.items():
             cathmi = get_child_by_name(mixer_node, "CATHMI")
-            if cathmi is None:
-                print(f"CATHMI not found for {mixer_name}")
+            if not cathmi:
+                logging.warning(f"CATHMI not found for {mixer_name}")
                 continue
-
-            signals = {
-                c.get_browse_name().Name: c
-                for c in cathmi.get_children()
-            }
-
-            for _, signal_node in signals.items():
-                value = signal_node.get_value()
-                display_name = signal_node.get_display_name().Text
-                timestamp = datetime.now()
-
-                try:
-                    unit_node = signal_node.get_child(["Unit"])
-                    unit = unit_node.get_value()
-                except:
-                    unit = ""
-
-                result.append({
-                    "mixer_id": mixer_name,
-                    "display_name": display_name,
-                    "value": value,
-                    "unit": unit,
-                    "timestamp": timestamp
+         
+            for signal_node in cathmi.get_children():
+                raw_signal_name = signal_node.get_browse_name().Name
+                signal_name = normalize_signal_name(raw_signal_name)
+                opc_node_id = signal_node.nodeid.to_string()
+                
+                nodes.append({
+                    "mixer_name": mixer_name,
+                    "signal_name": signal_name,
+                    "opc_node_id": opc_node_id,
+                    "opc_node_obj": signal_node
                 })
-
-        return result
-
+        
+        logging.info(f"Discovered {len(nodes)} total signal nodes")
+        
     except Exception as e:
-        print(f"Error while extracting values: {e}")
-        import traceback
-        traceback.print_exc()
-        return []
+        logging.error(f"Node discovery failed: {e}")
     
+    return nodes
 
-def insert_batch(cursor, conn, data_batch, max_retries=5):
-    """Insert batch data into SQLite DB with retry logic."""
-    if not data_batch:
-        return
+
+def values_are_different(old_value, new_value, threshold=CHANGE_THRESHOLD):
+    """
+    Compare two values to determine if they've changed
+    Uses threshold for floating-point comparison
+    """
+    if old_value is None:
+        return True  # First time reading
     
-    for attempt in range(max_retries):
-        try:
-            cursor.executemany("""
-                INSERT INTO Mixer_signals
-                (Mixer_ID, DISPLAY_NAME, VALUE, UNIT, TIMESTAMP)
-                VALUES (?, ?, ?, ?, ?)
-            """, data_batch)
-            conn.commit()
-            logging.info(f"Successfully inserted {len(data_batch)} records into database")
-            return  # Success
-        except sqlite3.OperationalError as e:
-            if "locked" in str(e).lower() and attempt < max_retries - 1:
-                wait_time = 0.1 * (attempt + 1)  # Exponential backoff
-                logging.warning(f"Database locked, retrying in {wait_time}s... (attempt {attempt + 1}/{max_retries})")
-                time.sleep(wait_time)
-            else:
-                logging.error(f"Failed to insert batch after {max_retries} attempts: {e}")
-                raise
-        except Exception as e:
-            logging.error(f"Error inserting data: {e}")
-            raise
-
-
-def save_snapshot_to_db(cursor, conn, data_batch, max_retries=5):
-    """Insert batch data into SQLite DB with retry logic."""
-    if not data_batch:
-        return
-    
-    normalized_data=normalize_snapshot_data(data_batch)
-    
-    for attempt in range(max_retries):
-        try:
-            cursor.executemany("""
-                  INSERT INTO machine_snapshot
-                  (timestamp, machine_id, speed, torque, volume, temp, power, current)
-                  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                  """, normalized_data)
-            conn.commit()
-            logging.info(f"Successfully inserted {len(normalized_data)} records into database")
-            return 
-        except sqlite3.OperationalError as e:
-            if "locked" in str(e).lower() and attempt < max_retries - 1:
-                wait_time = 0.1 * (attempt + 1) 
-                logging.warning(f"Database locked, retrying in {wait_time}s... (attempt {attempt + 1}/{max_retries})")
-                time.sleep(wait_time)
-            else:
-                logging.error(f"Failed to insert batch after {max_retries} attempts: {e}")
-                raise
-        except Exception as e:
-            logging.error(f"Error inserting data: {e}")
-            raise
-
-
-def normalize_snapshot_data(data_batch):
-    grouped = defaultdict(lambda: defaultdict(dict))
-
-    for machine_id, signal_name, value, unit, ts in data_batch:
-        signal_key = signal_name.split("_")[0].lower()
-        grouped[ts][machine_id][signal_key] = value
-
-    rows = []
-    for ts, machines in grouped.items():
-        for machine_id, signals in machines.items():
-            rows.append((
-                ts,
-                machine_id,
-                signals.get("speed"),
-                signals.get("torque"),
-                signals.get("volume"),
-                signals.get("temperature"),
-                signals.get("power"),
-                signals.get("current"),
-            ))
-    return rows
-     
+    try:
+        old_float = float(old_value)
+        new_float = float(new_value)
+        return abs(old_float - new_float) > threshold
+    except (ValueError, TypeError):
+        return old_value != new_value
 
 
 def main():
-  
-    logging.info("Initializing database...")
-    conn = init_db(DB_FILE)
-    cursor = conn.cursor()
+    logging.info("OPC UA client started")
     
-   
-    logging.info(f"Connecting to OPC UA server at {OPCUA_URL}...")
-    client = Client(OPCUA_URL)
-    
+    # Connection and Initialize Database
+    print("Initializing the database...")
     try:
-        client.connect()
-        logging.info("Successfully connected to OPC UA server")
-        
-        
-        while True:
-            try:
-                
-                data = Extract_signal_value(client.get_objects_node())
-           
-                if not data:
-                    logging.warning("No data extracted from OPC UA server")
-                    time.sleep(UPDATE_INTERVAL)
-                    continue
-            
-                print("\n" + "=" * 80)
-                print(f"Reading at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-                print("=" * 80)
-                
-                for row in data:
-                 
-                    print(
-                        f"Mixer: {row['mixer_id']:12s} | "
-                        f"Signal: {row['display_name']:15s} | "
-                        f"Value: {row['value']:8.2f} {row['unit']:5s} | "
-                        f"Time: {row['timestamp'].strftime('%H:%M:%S')}"
-                    )
-                
-                #the data will be going in batches to be saved in the database so per second 18 values 3 mixer and 6 signals of that mixture 
-                db_data = [
-                    (
-                        row['mixer_id'],
-                        row['display_name'],
-                        row['value'],
-                        row['unit'],
-                        row['timestamp'].strftime('%Y-%m-%d %H:%M:%S')
-                    )
-                    for row in data
-                ]
-                print(db_data)
-                
-                # Insert into database using the existing connection
-                insert_batch(cursor, conn, db_data)
-                save_snapshot_to_db(cursor,conn,db_data)
+        sql_connection = SqlLiteConnection()
+        conn = sql_connection.connect()
+        sql_connection.init_table()
+        print("Database tables initialized successfully.")
+    except Exception as e:
+        print(f"Error initializing database: {e}")
+        return
+    
+    # Inject Service (sqlLite)
+    try:
+        db_repo: ITelemetryRepository = SqlLiteRepositoryService()
+        print("Database service initialized successfully.")
+    except Exception as e:
+        print(f"Error initializing repository service: {e}")
+        return
 
-                print("-" * 80)
-                
+    # Connect OPC UA client
+    try:
+        opc_client = Client(OPCUA_URL)
+        opc_client.connect()
+        print(f"Connected to OPC UA server at {OPCUA_URL}")
+    except Exception as e:
+        print(f"Failed to connect to OPC UA server: {e}")
+        return
+
+    # Discover nodes from OPC UA server
+    try:
+        nodes = discover_all_nodes(opc_client)
+        print(f"Discovered {len(nodes)} nodes from OPC UA server")
+    except Exception as e:
+        print(f"Node discovery failed: {e}")
+        nodes = []
+
+    # Insert nodes into database
+    try:
+        inserted_count = db_repo.add_nodes_to_master(nodes)
+        print(f"Inserted {inserted_count} nodes into node_master table")
+    except Exception as e:
+        print(f"Failed to insert nodes into database: {e}")
+
+    # Get node_id mapping
+    try:
+        node_id_mapping = db_repo.get_node_id_mapping()
+        print("Retrieved node_id mapping:")
+        for node_id, db_id in node_id_mapping.items():
+            print(node_id, db_id)
+    except Exception as e:
+        print(f"Failed to retrieve node_id mapping: {e}")
+        node_id_mapping = {}
+
+    # Setup handler and subscription
+    try:
+        handler = Handler(db_repo, node_id_mapping)
+        subscription = opc_client.create_subscription(PERIOD_INTERVAL, handler)
+        print("Subscription created successfully")
+    except Exception as e:
+        print(f"Failed to create subscription: {e}")
+        subscription = None
+
+    # Subscribe each node
+    if subscription:
+        for node in nodes:
+            try:
+                object_node = opc_client.get_node(node["opc_node_id"])
+                subscription.subscribe_data_change(object_node)
+                print(f"Subscribed to node: {node['opc_node_id']}")
             except Exception as e:
-                logging.error(f"Error in main loop: {e}")
-                import traceback
-                traceback.print_exc()
-            
-            time.sleep(UPDATE_INTERVAL)
+                print(f"Failed to subscribe node {node['opc_node_id']}: {e}")
+
+    #  START THE SNAPSHOT THREAD
+    snapshot_thread = SnapshotThread(db_repo, interval_seconds=UPDATE_INTERVAL)
+    snapshot_thread.start()
+    print(f"Snapshot thread started (creates snapshots every {UPDATE_INTERVAL} second)")
+
+    # Keep the script running
+    try:
+        print("Client is now monitoring nodes. Press Ctrl+C to exit.")
+        while True:
+            time.sleep(1)  # Keep main thread alive
             
     except KeyboardInterrupt:
-        logging.info("\nKeyboardInterrupt received. Stopping client...")
-    except Exception as e:
-        logging.error(f"Connection error: {e}")
-        import traceback
-        traceback.print_exc()
+        print("\nShutting down client...")
+        
     finally:
-        client.disconnect()
-        conn.close()
-        logging.info("Disconnected from OPC UA server and closed database")
+        #  STOP THE SNAPSHOT THREAD
+        snapshot_thread.stop()
+        snapshot_thread.join(timeout=2)  # Wait max 2 seconds for thread to finish
+        
+        # Disconnect OPC UA client
+        try:
+            if opc_client:
+                opc_client.disconnect()
+                print("OPC UA client disconnected")
+        except Exception as e:
+            print(f"Error during client disconnect: {e}")
 
-
+            
 if __name__ == "__main__":
     main()

@@ -220,7 +220,7 @@ def run_modbus_server():
     # Start Modbus server
     print("Starting Modbus TCP Server on port 502...")
     print("Press Ctrl+C to stop\n")
-    StartTcpServer(context, identity=identity, address=("10.10.10.33", 5020))
+    StartTcpServer(context, identity=identity, address=("10.10.10.65", 5020))
 
 
 if __name__ == "__main__":

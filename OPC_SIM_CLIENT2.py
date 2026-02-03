@@ -6,7 +6,7 @@ from datetime import datetime
 from opcua import Client
 
 # ======================= CONFIGURATION =======================
-OPCUA_URL = "opc.tcp://10.10.10.33:4840"
+OPCUA_URL = "opc.tcp://10.10.10.65:4840"
 DB_FILE = "Mixer_data.db"
 UPDATE_INTERVAL = 1
 CHANGE_THRESHOLD = 0.0001  # For floating-point comparison
