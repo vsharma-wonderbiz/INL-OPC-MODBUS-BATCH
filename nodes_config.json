@@ -1,0 +1,26 @@
+{
+  "NODES": [
+    ["Speed", "ns=2;s=ASRock.RES0.Mixer_101.CATHMI.Speed", 1, 0],
+    ["Torque", "ns=2;s=ASRock.RES0.Mixer_101.CATHMI.Torque", 1, 2],
+    ["Volume", "ns=2;s=ASRock.RES0.Mixer_101.CATHMI.Volume", 1, 4],
+    ["Temperature", "ns=2;s=ASRock.RES0.Mixer_101.CATHMI.Temperature", 1, 6],
+    ["Power", "ns=2;s=ASRock.RES0.Mixer_101.CATHMI.Power", 1, 8],
+    ["Current", "ns=2;s=ASRock.RES0.Mixer_101.CATHMI.Current", 1, 10],
+
+    ["Speed", "ns=2;s=ASRock.RES0.Mixer_102.CATHMI.Speed", 1, 12],
+    ["Torque", "ns=2;s=ASRock.RES0.Mixer_102.CATHMI.Torque", 1, 14],
+    ["Volume", "ns=2;s=ASRock.RES0.Mixer_102.CATHMI.Volume", 1, 16],
+    ["Temperature", "ns=2;s=ASRock.RES0.Mixer_102.CATHMI.Temperature", 1, 18],
+    ["Power", "ns=2;s=ASRock.RES0.Mixer_102.CATHMI.Power", 1, 20],
+    ["Current", "ns=2;s=ASRock.RES0.Mixer_102.CATHMI.Current", 1, 22],
+
+    ["Speed", "ns=2;s=ASRock.RES0.Mixer_103.CATHMI.Speed", 1, 24],
+    ["Torque", "ns=2;s=ASRock.RES0.Mixer_103.CATHMI.Torque", 1, 26],
+    ["Volume", "ns=2;s=ASRock.RES0.Mixer_103.CATHMI.Volume", 1, 28],
+    ["Temperature", "ns=2;s=ASRock.RES0.Mixer_103.CATHMI.Temperature", 1, 30],
+    ["Power", "ns=2;s=ASRock.RES0.Mixer_103.CATHMI.Power", 1, 32],
+    ["Current", "ns=2;s=ASRock.RES0.Mixer_103.CATHMI.Current", 1, 34]
+  ]
+}
+
+

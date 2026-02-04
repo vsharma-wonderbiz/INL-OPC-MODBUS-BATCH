@@ -4,16 +4,21 @@ import threading
 import logging
 from datetime import datetime,timezone
 from opcua import Client
-from Database.Connection.PostgresSqlConnection import PostgresSqlConnection
+from Database.Connection.PostgresSqlConnection import PostgresSqlConnection,create_database_if_not_exists
 from Database.Interface.ITelemetryRepository import ITelemetryRepository
 from Database.Service.PostgresRepositoryService import PostgresRepositoryService
+from dotenv import load_dotenv
+import os
+
+load_dotenv()
 
 
-OPCUA_URL = "opc.tcp://10.10.10.65:4840"
-DB_FILE = "Mixer_data.db"
-UPDATE_INTERVAL = 1 
-PERIOD_INTERVAL = 0.5
-CHANGE_THRESHOLD = 0.0001
+OPCUA_URL =os.getenv("OPC_URL")
+UPDATE_INTERVAL = float(os.getenv("UPDATE_INTERVAL"))
+PERIOD_INTERVAL = float(os.getenv("PERIOD_INTERVAL"))
+# print(PERIOD_INTERVAL)
+# print(UPDATE_INTERVAL)
+CHANGE_THRESHOLD =float(os.getenv("CHANGE_THRESHOLD"))
 
 logging.basicConfig(
     level=logging.INFO,
@@ -21,10 +26,10 @@ logging.basicConfig(
 )
 
 class Handler:
-    def __init__(self, repo: ITelemetryRepository, node_id_map, change_threshold=0.0001):
+    def __init__(self, repo: ITelemetryRepository, node_id_map, CHANGE_THRESHOLD):
         self.repo = repo
         self.node_id_map = node_id_map
-        self.change_threshold = change_threshold
+        self.CHANGE_THRESHOLD = CHANGE_THRESHOLD
         self.last_known_values = repo.get_all_last_known_values()
         self.lock = threading.Lock()
     
@@ -38,7 +43,7 @@ class Handler:
                 source_time = data.monitored_item.Value.SourceTimestamp.strftime("%Y-%m-%d %H:%M:%S")
                 last_value = self.last_known_values.get(node_id)
                 
-                if values_are_different(last_value, val, self.change_threshold):
+                if values_are_different(last_value, val, self.CHANGE_THRESHOLD):
                     # Insert telemetry record
                     self.repo.insert_telemetry_record(node_id, val, source_time)
                     
@@ -199,6 +204,7 @@ def main():
     # connection and initialize Database
     print("Initializing the database...")
     try:
+        create_database_if_not_exists()
         postgresSql_conn =PostgresSqlConnection()
         conn = postgresSql_conn.connect()
         postgresSql_conn.init_table()
@@ -251,7 +257,7 @@ def main():
 
     #these is the handler function
     try:
-        handler = Handler(db_repo, node_id_mapping)
+        handler = Handler(db_repo, node_id_mapping,CHANGE_THRESHOLD)
         subscription = opc_client.create_subscription(PERIOD_INTERVAL, handler)
         print("Subscription created successfully")
     except Exception as e:

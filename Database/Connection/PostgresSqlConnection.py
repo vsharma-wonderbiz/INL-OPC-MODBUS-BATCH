@@ -1,13 +1,48 @@
 import psycopg2
 from psycopg2.extras import RealDictCursor
+from dotenv import load_dotenv
+import os
+
+load_dotenv()
+
+
 
 DB_CONFIG = {
-    "host": "localhost",
-    "port": 5432,
-    "dbname": "MixerDb",
-    "user": "postgres",
-    "password": "Vinay@123"
+    "host": os.getenv("PG_HOST"),
+    "port": int(os.getenv("PG_PORT")),
+    "dbname": os.getenv("PG_DB"),
+    "user": os.getenv("PG_USER"),
+    "password": os.getenv("PG_PASSWORD"),
 }
+
+
+
+def create_database_if_not_exists():
+    temp_conn = psycopg2.connect(
+        host=os.getenv("PG_HOST"),
+        port=int(os.getenv("PG_PORT")),
+        user=os.getenv("PG_USER"),
+        password=os.getenv("PG_PASSWORD"),
+        dbname=os.getenv("SYS_DB_NAME")  #system db that exist to migrate the db from the config if nt exist
+    )
+    temp_conn.autocommit = True
+    cur = temp_conn.cursor()
+
+    db_name = os.getenv("PG_DB")
+
+    cur.execute(
+        "SELECT 1 FROM pg_database WHERE datname = %s",
+        (db_name,)
+    )
+
+    if cur.fetchone():
+        print(f"✅ Database already exists: {db_name}")
+    else:
+        print(f"🛠️ Database not found, creating: {db_name}")
+        cur.execute(f'CREATE DATABASE "{db_name}"')
+
+    cur.close()
+    temp_conn.close()
 
 class PostgresSqlConnection:
     def __init__(self):
@@ -18,6 +53,7 @@ class PostgresSqlConnection:
         self.conn.autocommit = False
         print("PostgreSQL connected")
         return self.conn
+    
 
     def init_table(self):
         self.conn = self.connect()

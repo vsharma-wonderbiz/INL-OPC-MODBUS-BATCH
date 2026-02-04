@@ -6,34 +6,44 @@ import struct
 from opcua import Server, ua
 from opcua.ua import uaerrors
 from pymodbus.client.sync import ModbusTcpClient
+from dotenv import load_dotenv
+import os
+import json
 
-ENDPOINT = "opc.tcp://10.10.10.65:4840"
-SERVER_NAME = "ASRock Test OPC UA Server"
+load_dotenv()
+
+ENDPOINT =os.getenv("OPC_URL")
+SERVER_NAME =os.getenv("SERVER_NAME")
 
 # Modbus connection settings
-MODBUS_HOST = "10.10.10.65"  # Change to your Modbus server IP
-MODBUS_PORT = 5020
+MODBUS_HOST =os.getenv("MODBUS_HOST_IP")  # Change to your Modbus server IP
+MODBUS_PORT = os.getenv("MODBUS_HOST_PORT")
 
-NODES = [
-    ("Speed",        "ns=2;s=ASRock.RES0.Mixer_101.CATHMI.Speed",        1,  0),#40001
-    ("Torque",       "ns=2;s=ASRock.RES0.Mixer_101.CATHMI.Torque",       1,  2),#40003
-    ("Volume",       "ns=2;s=ASRock.RES0.Mixer_101.CATHMI.Volume",       1,  4),#40005
-    ("Temperature",  "ns=2;s=ASRock.RES0.Mixer_101.CATHMI.Temperature",  1,  6),#40007
-    ("Power",        "ns=2;s=ASRock.RES0.Mixer_101.CATHMI.Power",        1,  8),#40009
-    ("Current",      "ns=2;s=ASRock.RES0.Mixer_101.CATHMI.Current",      1,  10),#40011
-    ("Speed",        "ns=2;s=ASRock.RES0.Mixer_102.CATHMI.Speed",        1,  12),#40013
-    ("Torque",       "ns=2;s=ASRock.RES0.Mixer_102.CATHMI.Torque",       1,  14),#40015
-    ("Volume",       "ns=2;s=ASRock.RES0.Mixer_102.CATHMI.Volume",       1,  16),#40017
-    ("Temperature",  "ns=2;s=ASRock.RES0.Mixer_102.CATHMI.Temperature",  1,  18),#40019
-    ("Power",        "ns=2;s=ASRock.RES0.Mixer_102.CATHMI.Power",        1,  20),#40021
-    ("Current",      "ns=2;s=ASRock.RES0.Mixer_102.CATHMI.Current",      1,  22),#40023
-    ("Speed",        "ns=2;s=ASRock.RES0.Mixer_103.CATHMI.Speed",        1,  24),#40025
-    ("Torque",       "ns=2;s=ASRock.RES0.Mixer_103.CATHMI.Torque",       1,  26),#40027
-    ("Volume",       "ns=2;s=ASRock.RES0.Mixer_103.CATHMI.Volume",       1,  28),#40029
-    ("Temperature",  "ns=2;s=ASRock.RES0.Mixer_103.CATHMI.Temperature",  1,  30),#40031
-    ("Power",        "ns=2;s=ASRock.RES0.Mixer_103.CATHMI.Power",        1,  32),#40033
-    ("Current",      "ns=2;s=ASRock.RES0.Mixer_103.CATHMI.Current",      1,  34),#40035
-]
+with open("nodes_config.json") as f:
+    config = json.load(f)
+    
+NODES = [tuple(node) for node in config["NODES"]]
+
+# NODES = [
+#     ("Speed",        "ns=2;s=ASRock.RES0.Mixer_101.CATHMI.Speed",        1,  0),#40001
+#     ("Torque",       "ns=2;s=ASRock.RES0.Mixer_101.CATHMI.Torque",       1,  2),#40003
+#     ("Volume",       "ns=2;s=ASRock.RES0.Mixer_101.CATHMI.Volume",       1,  4),#40005
+#     ("Temperature",  "ns=2;s=ASRock.RES0.Mixer_101.CATHMI.Temperature",  1,  6),#40007
+#     ("Power",        "ns=2;s=ASRock.RES0.Mixer_101.CATHMI.Power",        1,  8),#40009
+#     ("Current",      "ns=2;s=ASRock.RES0.Mixer_101.CATHMI.Current",      1,  10),#40011
+#     ("Speed",        "ns=2;s=ASRock.RES0.Mixer_102.CATHMI.Speed",        1,  12),#40013
+#     ("Torque",       "ns=2;s=ASRock.RES0.Mixer_102.CATHMI.Torque",       1,  14),#40015
+#     ("Volume",       "ns=2;s=ASRock.RES0.Mixer_102.CATHMI.Volume",       1,  16),#40017
+#     ("Temperature",  "ns=2;s=ASRock.RES0.Mixer_102.CATHMI.Temperature",  1,  18),#40019
+#     ("Power",        "ns=2;s=ASRock.RES0.Mixer_102.CATHMI.Power",        1,  20),#40021
+#     ("Current",      "ns=2;s=ASRock.RES0.Mixer_102.CATHMI.Current",      1,  22),#40023
+#     ("Speed",        "ns=2;s=ASRock.RES0.Mixer_103.CATHMI.Speed",        1,  24),#40025
+#     ("Torque",       "ns=2;s=ASRock.RES0.Mixer_103.CATHMI.Torque",       1,  26),#40027
+#     ("Volume",       "ns=2;s=ASRock.RES0.Mixer_103.CATHMI.Volume",       1,  28),#40029
+#     ("Temperature",  "ns=2;s=ASRock.RES0.Mixer_103.CATHMI.Temperature",  1,  30),#40031
+#     ("Power",        "ns=2;s=ASRock.RES0.Mixer_103.CATHMI.Power",        1,  32),#40033
+#     ("Current",      "ns=2;s=ASRock.RES0.Mixer_103.CATHMI.Current",      1,  34),#40035
+# ]
 
 UNIT_MAP = {
     "Speed": "RPM",

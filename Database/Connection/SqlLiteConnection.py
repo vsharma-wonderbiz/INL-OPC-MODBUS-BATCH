@@ -13,6 +13,7 @@ class SqlLiteConnection:
         self.conn = sqlite3.connect(self.db_path,check_same_thread=False)
         print("SQLite connected")
         return self.conn
+        
     
     def init_table(self):
         self.conn=self.connect()
