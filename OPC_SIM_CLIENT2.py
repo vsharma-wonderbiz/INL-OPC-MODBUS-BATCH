@@ -5,7 +5,7 @@ import logging
 from datetime import datetime
 from opcua import Client
 
-# ======================= CONFIGURATION =======================
+# ===================== CONFIGURATION ======================
 OPCUA_URL = "opc.tcp://10.10.10.65:4840"
 DB_FILE = "Mixer_data.db"
 UPDATE_INTERVAL = 1

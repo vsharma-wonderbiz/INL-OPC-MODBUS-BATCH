@@ -2,23 +2,29 @@ import time
 import sqlite3
 import threading
 import logging
-from datetime import datetime,timezone
+from datetime import datetime, timezone
 from opcua import Client
-from Database.Connection.PostgresSqlConnection import PostgresSqlConnection,create_database_if_not_exists
+from Database.Connection.PostgresSqlConnection import PostgresSqlConnection, create_database_if_not_exists
 from Database.Interface.ITelemetryRepository import ITelemetryRepository
 from Database.Service.PostgresRepositoryService import PostgresRepositoryService
 from dotenv import load_dotenv
 import os
+import sys
+
+# Add Security module to path
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'Security'))
+from SecurityManager import ClientSecurityManager
 
 load_dotenv()
 
-
-OPCUA_URL =os.getenv("OPC_URL")
+OPCUA_URL = os.getenv("OPC_URL")
 UPDATE_INTERVAL = float(os.getenv("UPDATE_INTERVAL"))
 PERIOD_INTERVAL = float(os.getenv("PERIOD_INTERVAL"))
-# print(PERIOD_INTERVAL)
-# print(UPDATE_INTERVAL)
-CHANGE_THRESHOLD =float(os.getenv("CHANGE_THRESHOLD"))
+CHANGE_THRESHOLD = float(os.getenv("CHANGE_THRESHOLD"))
+
+# Security Configuration
+CLIENT_USERNAME = os.getenv("SECURITY_USERNAME", "Vinay")
+CLIENT_PASSWORD = os.getenv("SECURITY_PASSWORD", "Vinay@123")
 
 logging.basicConfig(
     level=logging.INFO,
@@ -199,107 +205,139 @@ def values_are_different(old_value, new_value, threshold=CHANGE_THRESHOLD):
 
 
 def main():
-    logging.info("OPC UA client started")
+    logging.info("="*80)
+    logging.info("OPC UA Client with Security - PostgreSQL Backend")
+    logging.info("="*80)
+    
+    # Initialize Security Manager
+    security_manager = ClientSecurityManager()
+    
+    # Check if server credentials are configured
+    if not security_manager.is_credentials_configured():
+        logging.error("[!] Server credentials not configured!")
+        logging.error("[!] Please run: python Security/OPC_SERVER_SECURITY.py")
+        return
+    
+    logging.info("[✓] Server credentials loaded")
+    
+    # Verify client credentials
+    logging.info(f"\n[*] Authenticating client with credentials...")
+    if not security_manager.authenticate(CLIENT_USERNAME, CLIENT_PASSWORD):
+        logging.error("[!] Client authentication failed!")
+        return
+    
+    logging.info("[✓] Client authenticated successfully")
     
     # connection and initialize Database
-    print("Initializing the database...")
+    logging.info("\n[*] Initializing PostgreSQL database...")
     try:
         create_database_if_not_exists()
-        postgresSql_conn =PostgresSqlConnection()
+        postgresSql_conn = PostgresSqlConnection()
         conn = postgresSql_conn.connect()
         postgresSql_conn.init_table()
-        print("Database tables initialized successfully.")
+        logging.info("[✓] Database tables initialized successfully")
     except Exception as e:
-        print(f"Error initializing database: {e}")
+        logging.error(f"[!] Error initializing database: {e}")
         return
     
-    # inject cervice(sqlLite)
+    # inject service (PostgreSQL)
     try:
         db_repo: ITelemetryRepository = PostgresRepositoryService()
-        print("Database service initialized successfully.")
+        logging.info("[✓] Database service initialized successfully")
     except Exception as e:
-        print(f"Error initializing repository service: {e}")
+        logging.error(f"[!] Error initializing repository service: {e}")
         return
 
-    # connect OPC UA client
+    # Connect OPC UA client with security
+    logging.info(f"\n[*] Connecting to OPC UA server at {OPCUA_URL}...")
     try:
         opc_client = Client(OPCUA_URL)
+        # Set client authentication credentials
+        opc_client.set_user(CLIENT_USERNAME)
         opc_client.connect()
-        print(f"Connected to OPC UA server at {OPCUA_URL}")
+        logging.info(f"[✓] Connected to OPC UA server")
     except Exception as e:
-        print(f"Failed to connect to OPC UA server: {e}")
+        logging.error(f"[!] Failed to connect to OPC UA server: {e}")
         return
 
-    # ciscover nodes from OPC UA server
+    # Discover nodes from OPC UA server
     try:
+        logging.info("[*] Discovering nodes from OPC UA server...")
         nodes = discover_all_nodes(opc_client)
-        print(f"Discovered {len(nodes)} nodes from OPC UA server")
+        logging.info(f"[✓] Discovered {len(nodes)} nodes from OPC UA server")
     except Exception as e:
-        print(f"Node discovery failed: {e}")
+        logging.error(f"[!] Node discovery failed: {e}")
         nodes = []
 
-    # nsert nodes into database
+    # Insert nodes into database
     try:
         inserted_count = db_repo.add_nodes_to_master(nodes)
-        print(f"Inserted {inserted_count} nodes into node_master table")
+        logging.info(f"[✓] Inserted {inserted_count} nodes into node_master table")
     except Exception as e:
-        print(f"Failed to insert nodes into database: {e}")
+        logging.error(f"[!] Failed to insert nodes into database: {e}")
 
     # Get node_id mapping
     try:
         node_id_mapping = db_repo.get_node_id_mapping()
-        print("Retrieved node_id mapping:")
-        for node_id, db_id in node_id_mapping.items():
-            print(node_id, db_id)
+        logging.info(f"[✓] Retrieved {len(node_id_mapping)} node_id mappings")
     except Exception as e:
-        print(f"Failed to retrieve node_id mapping: {e}")
+        logging.error(f"[!] Failed to retrieve node_id mapping: {e}")
         node_id_mapping = {}
 
-    #these is the handler function
+    # Create subscription handler
     try:
-        handler = Handler(db_repo, node_id_mapping,CHANGE_THRESHOLD)
+        logging.info("\n[*] Creating subscription handler...")
+        handler = Handler(db_repo, node_id_mapping, CHANGE_THRESHOLD)
         subscription = opc_client.create_subscription(PERIOD_INTERVAL, handler)
-        print("Subscription created successfully")
+        logging.info("[✓] Subscription created successfully")
     except Exception as e:
-        print(f"Failed to create subscription: {e}")
+        logging.error(f"[!] Failed to create subscription: {e}")
         subscription = None
 
-    #subcription of the nodes that will be monitored
+    # Subscribe to monitored nodes
     if subscription:
+        logging.info("[*] Subscribing to monitored nodes...")
+        subscribed_count = 0
         for node in nodes:
             try:
                 object_node = opc_client.get_node(node["opc_node_id"])
                 subscription.subscribe_data_change(object_node)
-                print(f"Subscribed to node: {node['opc_node_id']}")
+                subscribed_count += 1
             except Exception as e:
-                print(f"Failed to subscribe node {node['opc_node_id']}: {e}")
+                logging.error(f"[!] Failed to subscribe node {node['opc_node_id']}: {e}")
+        logging.info(f"[✓] Subscribed to {subscribed_count} nodes")
 
-    #  START THE SNAPSHOT THREAD
+    # Start the snapshot thread
+    logging.info("\n[*] Starting snapshot thread...")
     snapshot_thread = SnapshotThread(db_repo, interval_seconds=UPDATE_INTERVAL)
     snapshot_thread.start()
-    print(f"Snapshot thread started (creates snapshots every {UPDATE_INTERVAL} second)")
+    logging.info(f"[✓] Snapshot thread started (creates snapshots every {UPDATE_INTERVAL}s)")
 
     # Keep the script running
     try:
-        print("Client is now monitoring nodes. Press Ctrl+C to exit.")
+        logging.info("\n" + "="*80)
+        logging.info("Client is now monitoring nodes. Press Ctrl+C to exit.")
+        logging.info("="*80 + "\n")
         while True:
             time.sleep(1)  # Keep main thread alive
             
     except KeyboardInterrupt:
-        print("\nShutting down client...")
+        logging.info("\n[*] Shutting down client...")
         
     finally:
-        #  STOP THE SNAPSHOT THREAD
+        # Stop the snapshot thread
         snapshot_thread.stop()
-        snapshot_thread.join(timeout=2)  # Wait max 2 seconds for thread to finish
+        snapshot_thread.join(timeout=2)
         
         # Disconnect OPC UA client
         try:
             if opc_client:
                 opc_client.disconnect()
-                print("OPC UA client disconnected")
+                logging.info("[✓] OPC UA client disconnected")
         except Exception as e:
-            print(f"Error during client disconnect: {e}")
+            logging.error(f"[!] Error during client disconnect: {e}")
+        
+        logging.info("[✓] Client shutdown complete")
 
             
 if __name__ == "__main__":

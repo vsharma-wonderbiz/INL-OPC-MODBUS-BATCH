@@ -9,11 +9,16 @@ from pymodbus.client.sync import ModbusTcpClient
 from dotenv import load_dotenv
 import os
 import json
+import sys
+
+# Add Security module to path
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'Security'))
+from SecurityManager import ServerSecurityManager
 
 load_dotenv()
 
-ENDPOINT =os.getenv("OPC_URL")
-SERVER_NAME =os.getenv("SERVER_NAME")
+ENDPOINT = os.getenv("OPC_URL")
+SERVER_NAME = os.getenv("SERVER_NAME")
 
 # Modbus connection settings
 MODBUS_HOST =os.getenv("MODBUS_HOST_IP")  # Change to your Modbus server IP
@@ -98,24 +103,44 @@ def read_modbus_register(modbus_client, slave_id, register_address):
         return 0.0
 
 def main():
-   
+    # Initialize Security Manager
+    print("="*80)
+    print("Initializing OPC UA Server with Security")
+    print("="*80)
+    
+    security_manager = ServerSecurityManager()
+    
+    # Check if credentials are configured
+    if not security_manager.is_credentials_configured():
+        print(" WARNING: Security credentials are not configured!")
+        print(" Please run: python Security/OPC_SERVER_SECURITY.py")
+        response = input("Continue without security? (yes/no): ").strip().lower()
+        if response != "yes":
+            print("Exiting...")
+            return
+    else:
+        print(" Server security credentials loaded")
+    
+    # Modbus Connection
     modbus_client = ModbusTcpClient(MODBUS_HOST, port=MODBUS_PORT)
     
-    print(f"Connecting to Modbus server at {MODBUS_HOST}:{MODBUS_PORT}...")
+    print(f"\n[*] Connecting to Modbus server at {MODBUS_HOST}:{MODBUS_PORT}...")
     connection_result = modbus_client.connect()
     
     if not connection_result:
-        print("Failed to connect to Modbus server. Exiting...")
+        print(" Failed to connect to Modbus server. Exiting...")
         return
     
-    print("Successfully connected to Modbus server!")
+    print(" Successfully connected to Modbus server!")
     print("=" * 80)
     
-    # Initialize OPC UA server
+    # Initialize OPC UA server with security
+    print("\n[*] Initializing OPC UA Server...")
     server = Server()
-    server.set_endpoint(ENDPOINT)
-    server.set_server_name(SERVER_NAME)
-
+    
+    # Configure security
+    security_manager.configure_server_security(server)
+    
     uri = "urn:asrock:test"
     idx = server.register_namespace(uri)
 
